@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../models/listing.dart';
+import '../models/listing_filters.dart';
 
 /// The browse chip meaning "don't filter by category". The server has no such
 /// category and rejects it, so it never leaves the app.
@@ -15,7 +16,18 @@ const maxCategoryLength = 30;
 
 /// Categories to show until the server's list arrives, and if it never does.
 /// The server seeds exactly these, so a reachable server agrees with this list.
-const fallbackCategories = ['Apparel', 'Game Day', 'Dorm', 'Tickets', 'Books'];
+const fallbackCategories = [
+  'Apparel',
+  'Game Day',
+  'Dorm',
+  'Tickets',
+  'Books',
+  'Accessories',
+  'Electronics',
+  'Furniture',
+  'Outerwear',
+  'Shoes',
+];
 
 int? parsePriceCents(String input) {
   final value = input.trim();
@@ -132,7 +144,9 @@ class ListingRepository {
     );
     final categories = (data as Map<String, dynamic>)['categories'];
     if (categories is! List) {
-      throw const ListingApiException('The server returned an invalid response.');
+      throw const ListingApiException(
+        'The server returned an invalid response.',
+      );
     }
     return categories.cast<String>();
   }
@@ -169,6 +183,9 @@ class ListingRepository {
     String category = anyCategory,
     int? minPriceCents,
     int? maxPriceCents,
+    Iterable<String> sizes = const [],
+    Iterable<String> conditions = const [],
+    ListingSort sort = ListingSort.newest,
     int offset = 0,
   }) async {
     final data = await _request(
@@ -179,6 +196,10 @@ class ListingRepository {
         if (category != anyCategory) 'category': category,
         if (minPriceCents != null) 'minPriceCents': '$minPriceCents',
         if (maxPriceCents != null) 'maxPriceCents': '$maxPriceCents',
+        if (sizes.isNotEmpty) 'size': sizes.join(','),
+        if (conditions.isNotEmpty) 'condition': conditions.join(','),
+        // Newest is the server default, so leave it off the URL.
+        if (sort != ListingSort.newest) 'sort': sort.apiValue,
         'limit': '50',
         'offset': '$offset',
       },
@@ -222,6 +243,8 @@ class ListingRepository {
     required int priceCents,
     required String category,
     String description = '',
+    String? size,
+    String? condition,
     String? imageUrl,
   }) async {
     final data = await _request(
@@ -232,6 +255,8 @@ class ListingRepository {
         'priceCents': priceCents,
         'category': category,
         'description': description.trim(),
+        'size': ?size,
+        'condition': ?condition,
         'imageUrl': ?imageUrl,
       },
     );

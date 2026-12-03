@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/listing_repository.dart';
 import '../data/message_store.dart';
 import '../models/cart.dart';
+import '../models/listing_filters.dart';
 import '../theme/app_theme.dart';
 import '../widgets/filter_drawer.dart';
 
@@ -36,10 +37,8 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Which section is showing: 0 = Browse, 1 = Messages.
   int _index = 0;
 
-  /// Price bounds from the filter sidebar, in cents (null = no bound).
-  int? _minPriceCents, _maxPriceCents;
-  bool get _hasPriceFilter =>
-      _minPriceCents != null || _maxPriceCents != null;
+  /// Price, size and condition filters from the sidebar.
+  ListingFilters _filters = ListingFilters.none;
 
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -51,11 +50,8 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!_messages.isLoaded) _messages.load();
   }
 
-  void _setPriceFilter(int? minCents, int? maxCents) {
-    setState(() {
-      _minPriceCents = minCents;
-      _maxPriceCents = maxCents;
-    });
+  void _setFilters(ListingFilters filters) {
+    if (filters != _filters) setState(() => _filters = filters);
   }
 
   @override
@@ -68,9 +64,8 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   void _openCart() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => CartScreen(cart: _cart)),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => CartScreen(cart: _cart)));
   }
 
   void _selectSection(int index) {
@@ -102,28 +97,25 @@ class _HomeScreenState extends State<HomeScreen> {
       key: _scaffoldKey,
       // The filter sidebar only applies to Browse.
       drawer: onBrowse
-          ? FilterDrawer(
-        minPriceCents: _minPriceCents,
-        maxPriceCents: _maxPriceCents,
-        onApply: _setPriceFilter,
-      )
+          ? FilterDrawer(filters: _filters, onApply: _setFilters)
           : null,
       appBar: AppBar(
         leading: onBrowse
             ? IconButton(
-          tooltip: 'Filters',
-          onPressed: () => _scaffoldKey.currentState!.openDrawer(),
-          // Gold dot = a price filter is active.
-          icon: Badge(
-            isLabelVisible: _hasPriceFilter,
-            backgroundColor: LsuColors.gold,
-            smallSize: 8,
-            child: const Icon(Icons.tune_rounded),
-          ),
-        )
+                tooltip: 'Filters',
+                onPressed: () => _scaffoldKey.currentState!.openDrawer(),
+                // Gold count = how many filter groups are active.
+                icon: Badge(
+                  isLabelVisible: !_filters.isEmpty,
+                  label: Text('${_filters.activeCount}'),
+                  backgroundColor: LsuColors.gold,
+                  textColor: LsuColors.purple,
+                  child: const Icon(Icons.tune_rounded),
+                ),
+              )
             : null,
         centerTitle: true,
-        toolbarHeight: 52,
+        toolbarHeight: 56,
         title: const _Wordmark(),
         actions: [
           ListenableBuilder(
@@ -142,14 +134,18 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
         // Search sits on its own row under the name, full width.
+        // Capped at 640px so it doesn't become a full-width bar on desktop.
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(50),
+          preferredSize: const Size.fromHeight(56),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: _SearchField(
-              controller: _searchController,
-              hintText: onBrowse ? 'Search LSU merch' : 'Search messages',
-              onChanged: (value) => setState(() => _query = value),
+            padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+            child: MaxWidth(
+              maxWidth: 640,
+              child: _SearchField(
+                controller: _searchController,
+                hintText: onBrowse ? 'Search LSU merch' : 'Search messages',
+                onChanged: (value) => setState(() => _query = value),
+              ),
             ),
           ),
         ),
@@ -164,9 +160,8 @@ class _HomeScreenState extends State<HomeScreen> {
             repository: _repository,
             cart: _cart,
             revision: _revision,
-            minPriceCents: _minPriceCents,
-            maxPriceCents: _maxPriceCents,
-            onClearPrice: () => _setPriceFilter(null, null),
+            filters: _filters,
+            onFiltersChanged: _setFilters,
           ),
           MessagesTab(query: _query, store: _messages),
         ],
@@ -198,14 +193,12 @@ class _BottomBar extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Colors.white,
-        border: Border(
-          top: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
-        ),
+        border: Border(top: BorderSide(color: LsuColors.outline)),
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 54,
+          height: 58,
           child: Row(
             children: [
               _NavIcon(
@@ -221,11 +214,18 @@ class _BottomBar extends StatelessWidget {
                     tooltip: 'Post an item',
                     onPressed: onSell,
                     icon: Container(
-                      width: 42,
-                      height: 30,
+                      width: 48,
+                      height: 34,
                       decoration: BoxDecoration(
                         color: LsuColors.gold,
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(Radii.md),
+                        boxShadow: [
+                          BoxShadow(
+                            color: LsuColors.gold.withValues(alpha: 0.45),
+                            blurRadius: 10,
+                            offset: const Offset(0, 3),
+                          ),
+                        ],
                       ),
                       child: const Icon(
                         Icons.add_rounded,
@@ -278,7 +278,7 @@ class _NavIcon extends StatelessWidget {
             iconSize: 27,
             icon: Icon(
               selected ? selectedIcon : icon,
-              color: selected ? LsuColors.purple : Colors.black54,
+              color: selected ? LsuColors.purple : LsuColors.textSecondary,
             ),
           ),
         ),
@@ -343,7 +343,7 @@ class _SearchField extends StatelessWidget {
     );
 
     return SizedBox(
-      height: 38,
+      height: 40,
       child: TextField(
         controller: controller,
         onChanged: onChanged,
@@ -367,15 +367,15 @@ class _SearchField extends StatelessWidget {
             builder: (context, value, _) => value.text.isEmpty
                 ? const SizedBox.shrink()
                 : IconButton(
-              tooltip: 'Clear search',
-              iconSize: 18,
-              color: Colors.white.withValues(alpha: 0.75),
-              icon: const Icon(Icons.close_rounded),
-              onPressed: () {
-                controller.clear();
-                onChanged('');
-              },
-            ),
+                    tooltip: 'Clear search',
+                    iconSize: 18,
+                    color: Colors.white.withValues(alpha: 0.75),
+                    icon: const Icon(Icons.close_rounded),
+                    onPressed: () {
+                      controller.clear();
+                      onChanged('');
+                    },
+                  ),
           ),
           filled: true,
           fillColor: Colors.white.withValues(alpha: 0.14),

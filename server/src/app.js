@@ -4,7 +4,7 @@ import { mkdirSync, createReadStream } from 'node:fs';
 import { writeFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { listingSelect } from './database.js';
+import { listingSelect, listingSizes, listingConditions } from './database.js';
 
 const maxPrice = 100_000_000;
 const maxImageBytes = 5 * 1024 * 1024;
@@ -22,6 +22,30 @@ const categoryHasContent = /[\p{L}\p{N}]/u;
 // 'All' is the browse filter's "no category" sentinel, never a stored category.
 const reservedCategory = 'all';
 const maxCategoryLength = 30;
+// GET /listings?sort=... -> ORDER BY. Ties fall back to newest first so paging is stable.
+const sortOrders = {
+  newest: 'createdAt DESC, listings.id DESC',
+  price_asc: 'priceCents ASC, createdAt DESC, listings.id DESC',
+  price_desc: 'priceCents DESC, createdAt DESC, listings.id DESC',
+};
+/// Parses a comma-separated filter list (e.g. size=S,M) against the allowed
+/// values, matching case-insensitively and returning the canonical spellings.
+function listParam(raw, name, allowed) {
+  const values = raw.split(',').map(value => value.trim()).filter(Boolean);
+  if (!values.length || values.length > allowed.length) invalid(`${name} must list 1–${allowed.length} values`);
+  return [...new Set(values.map(value => oneOf(value, name, allowed)))];
+}
+/// Maps one value onto its canonical spelling in [allowed], case-insensitively.
+function oneOf(value, name, allowed) {
+  const match = allowed.find(option => option.toLowerCase() === value.toLowerCase());
+  if (!match) invalid(`${name} must be one of: ${allowed.join(', ')}`);
+  return match;
+}
+/// Free text is still accepted for size and condition, but a value matching a
+/// known option is stored in its canonical spelling so the filters find it.
+function canonical(value, allowed) {
+  return allowed.find(option => option.toLowerCase() === value.toLowerCase()) ?? value;
+}
 /// Returns the category as stored, or null when it does not exist.
 /// Lookups are case-insensitive (the column is NOCASE), so this also maps a
 /// client's casing onto the stored casing.
@@ -66,8 +90,8 @@ function validateListing(body, db) {
     title: text(body.title, 'title', 120),
     priceCents: price(body.priceCents, 'priceCents'),
     category,
-    size: body.size == null ? null : text(body.size, 'size', 30),
-    condition: text(body.condition, 'condition', 50, 'Good'),
+    size: body.size == null ? null : canonical(text(body.size, 'size', 30), listingSizes),
+    condition: canonical(text(body.condition, 'condition', 50, 'Good'), listingConditions),
     description: text(body.description, 'description', 5000, ''),
     imageUrl: imagePath(body.imageUrl, 'imageUrl'),
   };
@@ -140,7 +164,7 @@ export function createApp(db, { allowedOrigin = '', imageDir } = {}) {
       }
       if (url.pathname === '/listings' && req.method === 'GET') {
         const params = url.searchParams;
-        const allowed = ['q', 'category', 'minPriceCents', 'maxPriceCents', 'limit', 'offset'];
+        const allowed = ['q', 'category', 'size', 'condition', 'sort', 'minPriceCents', 'maxPriceCents', 'limit', 'offset'];
         for (const key of params.keys()) {
           if (!allowed.includes(key) || params.getAll(key).length !== 1) invalid('Unknown or repeated query parameter');
         }
@@ -158,6 +182,14 @@ export function createApp(db, { allowedOrigin = '', imageDir } = {}) {
           if (!category) invalid('Unknown category');
           where.push('category = ?'); values.push(category);
         }
+        for (const [key, options] of [['size', listingSizes], ['condition', listingConditions]]) {
+          if (!params.has(key)) continue;
+          const chosen = listParam(params.get(key), key, options);
+          where.push(`${key} COLLATE NOCASE IN (${chosen.map(() => '?').join(', ')})`);
+          values.push(...chosen);
+        }
+        const sort = params.get('sort') ?? 'newest';
+        if (!Object.hasOwn(sortOrders, sort)) invalid(`sort must be one of: ${Object.keys(sortOrders).join(', ')}`);
         function integerParam(key, fallback, max) {
           if (!params.has(key)) return fallback;
           const raw = params.get(key);
@@ -174,7 +206,7 @@ export function createApp(db, { allowedOrigin = '', imageDir } = {}) {
         if (limit === 0) invalid('limit must be between 1 and 100');
         const offset = integerParam('offset', 0, 1_000_000);
         const listings = db.prepare(`${listingSelect} WHERE ${where.join(' AND ')}
-          ORDER BY createdAt DESC, listings.id DESC LIMIT ? OFFSET ?`).all(...values, limit, offset);
+          ORDER BY ${sortOrders[sort]} LIMIT ? OFFSET ?`).all(...values, limit, offset);
         return send(res, 200, { listings, limit, offset });
       }
       if (url.pathname === '/listings' && req.method === 'POST') {

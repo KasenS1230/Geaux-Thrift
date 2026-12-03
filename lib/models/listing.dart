@@ -12,6 +12,7 @@ class Listing {
     this.condition = 'Good',
     this.description = '',
     this.imageUrl,
+    this.createdAt,
   });
 
   final String id;
@@ -27,6 +28,9 @@ class Listing {
 
   /// Absolute URL of the listing photo, or null when the seller posted none.
   final String? imageUrl;
+
+  /// When the listing was posted; null for listings built in code.
+  final DateTime? createdAt;
 
   /// [baseUrl] resolves the server-relative `/images/...` path the API returns
   /// into something [Image.network] can actually fetch.
@@ -46,9 +50,25 @@ class Listing {
           final String path => path,
           _ => null,
         },
+        createdAt: switch (json['createdAt']) {
+          final String raw => DateTime.tryParse(raw),
+          _ => null,
+        },
       );
 
   String get formattedPrice => '\$${price.toStringAsFixed(2)}';
+
+  /// "Just now", "3h ago", "2d ago"... for the detail screen; null if unknown.
+  String? postedAgo([DateTime? now]) {
+    final posted = createdAt;
+    if (posted == null) return null;
+    final age = (now ?? DateTime.now()).difference(posted);
+    if (age.inMinutes < 1) return 'Just now';
+    if (age.inHours < 1) return '${age.inMinutes}m ago';
+    if (age.inDays < 1) return '${age.inHours}h ago';
+    if (age.inDays < 30) return '${age.inDays}d ago';
+    return '${(age.inDays / 30).floor()}mo ago';
+  }
 
   /// Used by the search bar on the browse tab.
   bool matches(String query) {

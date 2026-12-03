@@ -198,7 +198,8 @@ test('unknown or missing images are 404, not server errors', async t => {
 test('seeds the built-in categories and serves them sorted', async t => {
   const app = await fixture(t);
   const { categories } = await (await app.request('/categories')).json();
-  assert.deepEqual(categories, ['Apparel', 'Books', 'Dorm', 'Game Day', 'Tickets']);
+  assert.deepEqual(categories, ['Accessories', 'Apparel', 'Books', 'Dorm', 'Electronics',
+    'Furniture', 'Game Day', 'Outerwear', 'Shoes', 'Tickets']);
   assert.equal((await app.request('/categories?unknown=1')).status, 400);
 });
 test('a created category becomes usable for posting and filtering', async t => {
@@ -240,7 +241,7 @@ test('rejects reserved, empty and malformed category names', async t => {
     assert.equal((await response.json()).error.code, 'invalid_request');
   }
   const { categories } = await (await app.request('/categories')).json();
-  assert.equal(categories.length, 5);
+  assert.equal(categories.length, 10);
 });
 test('unknown categories are rejected for posting and filtering', async t => {
   const app = await fixture(t);
@@ -359,4 +360,57 @@ test('unimplemented methods are 404 rather than silent successes', async t => {
   }
   // Nothing above touched the stored listing.
   assert.equal((await (await app.request('/listings')).json()).listings.length, 1);
+});
+
+test('filters by one or more sizes and conditions, case-insensitively', async t => {
+  const app = await fixture(t);
+  await app.request('/listings', post({ ...item, title: 'Tee S', category: 'Apparel', size: 's', condition: 'like NEW' }));
+  await app.request('/listings', post({ ...item, title: 'Tee M', category: 'Apparel', size: 'M', condition: 'Good' }));
+  await app.request('/listings', post({ ...item, title: 'Hoodie XL', category: 'Apparel', size: 'XL', condition: 'Fair' }));
+  await app.request('/listings', post(item)); // a mug: no size
+  const titles = async query => (await (await app.request(`/listings?${query}`)).json())
+    .listings.map(listing => listing.title).sort();
+  // Known values are stored in their canonical spelling.
+  assert.deepEqual(await titles('size=S'), ['Tee S']);
+  assert.deepEqual(await titles('size=s,m'), ['Tee M', 'Tee S']);
+  assert.deepEqual(await titles('condition=Like%20new'), ['Tee S']);
+  assert.deepEqual(await titles('condition=Good,Fair'), ['Hoodie XL', 'LSU Mug', 'Tee M']);
+  assert.deepEqual(await titles('size=M,XL&condition=Fair'), ['Hoodie XL']);
+  for (const query of ['size=Huge', 'size=', 'condition=Broken', 'size=S&size=M', 'condition=,']) {
+    assert.equal((await app.request(`/listings?${query}`)).status, 400, query);
+  }
+});
+test('sorts by newest, lowest price or highest price', async t => {
+  const app = await fixture(t);
+  for (const [title, priceCents] of [['Middle', 2000], ['Cheap', 500], ['Pricey', 9000]]) {
+    await app.request('/listings', post({ ...item, title, priceCents }));
+    await new Promise(resolve => setTimeout(resolve, 5)); // distinct createdAt
+  }
+  const order = async sort => (await (await app.request(`/listings${sort ? `?sort=${sort}` : ''}`)).json())
+    .listings.map(listing => listing.title);
+  assert.deepEqual(await order(''), ['Pricey', 'Cheap', 'Middle']);
+  assert.deepEqual(await order('newest'), ['Pricey', 'Cheap', 'Middle']);
+  assert.deepEqual(await order('price_asc'), ['Cheap', 'Middle', 'Pricey']);
+  assert.deepEqual(await order('price_desc'), ['Pricey', 'Middle', 'Cheap']);
+  assert.equal((await app.request('/listings?sort=popular')).status, 400);
+  // Sorting combines with filters and paging.
+  const page = await (await app.request('/listings?sort=price_asc&minPriceCents=1000&limit=1')).json();
+  assert.deepEqual(page.listings.map(listing => listing.title), ['Middle']);
+});
+test('a v2 database gains the extra categories and keeps its own', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'lsupop-v2-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, 'listings.sqlite');
+  const first = await start(file);
+  await first.request('/categories', post({ name: 'Vinyl' }));
+  await first.close();
+  // Roll the file back to schema 2 to simulate a teammate's older database.
+  const { DatabaseSync } = await import('node:sqlite');
+  const raw = new DatabaseSync(file);
+  raw.exec("DELETE FROM categories WHERE name IN ('Accessories','Electronics','Furniture','Outerwear','Shoes'); PRAGMA user_version = 2;");
+  raw.close();
+  const second = await start(file);
+  t.after(second.close);
+  const { categories } = await (await second.request('/categories')).json();
+  for (const name of ['Vinyl', 'Shoes', 'Electronics']) assert.ok(categories.includes(name), name);
 });

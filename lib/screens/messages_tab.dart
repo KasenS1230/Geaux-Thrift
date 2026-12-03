@@ -22,21 +22,28 @@ class MessagesTab extends StatelessWidget {
         if (!store.isLoaded) {
           return const Center(child: CircularProgressIndicator());
         }
-        final conversations =
-            store.conversations.where((c) => c.matches(query)).toList();
+        final conversations = store.conversations
+            .where((c) => c.matches(query))
+            .toList();
 
         if (conversations.isEmpty) {
           return const Center(child: Text('No conversations yet.'));
         }
 
-        return ListView.separated(
-          padding: const EdgeInsets.only(bottom: 24),
-          itemCount: conversations.length,
-          separatorBuilder: (_, _) => const Divider(height: 1, indent: 76),
-          itemBuilder: (context, index) {
-            final conversation = conversations[index];
-            return _ConversationTile(conversation: conversation, store: store);
-          },
+        return MaxWidth(
+          maxWidth: 760,
+          child: ListView.separated(
+            padding: const EdgeInsets.only(bottom: 24),
+            itemCount: conversations.length,
+            separatorBuilder: (_, _) => const Divider(height: 1, indent: 76),
+            itemBuilder: (context, index) {
+              final conversation = conversations[index];
+              return _ConversationTile(
+                conversation: conversation,
+                store: store,
+              );
+            },
+          ),
         );
       },
     );
@@ -76,11 +83,7 @@ class _ConversationTile extends StatelessWidget {
             overflow: TextOverflow.ellipsis,
             style: const TextStyle(fontSize: 12, color: LsuColors.purple),
           ),
-          Text(
-            last.text,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          Text(last.text, maxLines: 1, overflow: TextOverflow.ellipsis),
         ],
       ),
       trailing: conversation.unread

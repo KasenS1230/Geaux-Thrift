@@ -1,14 +1,14 @@
 import 'package:flutter/material.dart';
 
 import '../data/listing_repository.dart';
+import '../models/listing_filters.dart';
 import '../theme/app_theme.dart';
 
 /// "$5", "$5.50", etc. Whole dollars drop the ".00".
 String formatPriceCents(int cents) => '\$${_centsToText(cents)}';
 
-String _centsToText(int cents) => cents % 100 == 0
-    ? '${cents ~/ 100}'
-    : (cents / 100).toStringAsFixed(2);
+String _centsToText(int cents) =>
+    cents % 100 == 0 ? '${cents ~/ 100}' : (cents / 100).toStringAsFixed(2);
 
 /// Short label for an active price filter, e.g. "$5 – $20", "$5+", "Under $20".
 String priceRangeLabel(int? minCents, int? maxCents) {
@@ -27,22 +27,20 @@ const _presets = <(String, int?, int?)>[
   ('\$50+', 5000, null),
 ];
 
-/// Left sidebar for Browse filters. Price range sits at the top; add more
-/// filter sections (condition, size...) below it in the ListView.
+/// Left sidebar for Browse filters: price range, clothing size and condition.
+/// Nothing applies until "Show results", so several changes cost one reload.
 class FilterDrawer extends StatefulWidget {
   const FilterDrawer({
     super.key,
-    this.minPriceCents,
-    this.maxPriceCents,
+    this.filters = ListingFilters.none,
     required this.onApply,
   });
 
-  /// Currently applied bounds, used to pre-fill the fields.
-  final int? minPriceCents;
-  final int? maxPriceCents;
+  /// Currently applied filters, used to pre-fill the controls.
+  final ListingFilters filters;
 
-  /// Called with the new bounds (null = no bound) when the user applies or clears.
-  final void Function(int? minCents, int? maxCents) onApply;
+  /// Called with the new filters when the user applies or clears.
+  final ValueChanged<ListingFilters> onApply;
 
   @override
   State<FilterDrawer> createState() => _FilterDrawerState();
@@ -50,15 +48,17 @@ class FilterDrawer extends StatefulWidget {
 
 class _FilterDrawerState extends State<FilterDrawer> {
   late final _min = TextEditingController(
-    text: widget.minPriceCents == null
+    text: widget.filters.minPriceCents == null
         ? ''
-        : _centsToText(widget.minPriceCents!),
+        : _centsToText(widget.filters.minPriceCents!),
   );
   late final _max = TextEditingController(
-    text: widget.maxPriceCents == null
+    text: widget.filters.maxPriceCents == null
         ? ''
-        : _centsToText(widget.maxPriceCents!),
+        : _centsToText(widget.filters.maxPriceCents!),
   );
+  late final Set<String> _sizes = {...widget.filters.sizes};
+  late final Set<String> _conditions = {...widget.filters.conditions};
   final _form = GlobalKey<FormState>();
 
   @override
@@ -73,8 +73,8 @@ class _FilterDrawerState extends State<FilterDrawer> {
 
   String? _validateMin(String? value) =>
       value == null || value.trim().isEmpty || parsePriceCents(value) != null
-          ? null
-          : 'Invalid price';
+      ? null
+      : 'Invalid price';
 
   String? _validateMax(String? value) {
     final invalid = _validateMin(value);
@@ -86,14 +86,24 @@ class _FilterDrawerState extends State<FilterDrawer> {
 
   void _apply() {
     if (!_form.currentState!.validate()) return;
-    widget.onApply(_parse(_min.text), _parse(_max.text));
+    widget.onApply(
+      ListingFilters(
+        minPriceCents: _parse(_min.text),
+        maxPriceCents: _parse(_max.text),
+        sizes: {..._sizes},
+        conditions: {..._conditions},
+      ),
+    );
     Navigator.of(context).pop();
   }
 
   void _clear() {
-    widget.onApply(null, null);
+    widget.onApply(ListingFilters.none);
     Navigator.of(context).pop();
   }
+
+  void _toggle(Set<String> set, String value) =>
+      setState(() => set.contains(value) ? set.remove(value) : set.add(value));
 
   void _pickPreset(int? min, int? max) {
     setState(() {
@@ -108,8 +118,11 @@ class _FilterDrawerState extends State<FilterDrawer> {
     final textTheme = Theme.of(context).textTheme;
     final currentMin = _parse(_min.text), currentMax = _parse(_max.text);
 
+    // Comfortable on phones, never wider than needed on tablets/desktop.
+    final width = (MediaQuery.sizeOf(context).width * 0.88).clamp(280.0, 360.0);
+
     return Drawer(
-      width: 300,
+      width: width,
       backgroundColor: Colors.white,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.horizontal(right: Radius.circular(20)),
@@ -164,15 +177,15 @@ class _FilterDrawerState extends State<FilterDrawer> {
             ),
             Expanded(
               child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                padding: const EdgeInsets.fromLTRB(
+                  Gap.xl - 4,
+                  Gap.xl,
+                  Gap.xl - 4,
+                  Gap.xl,
+                ),
                 children: [
-                  Text(
-                    'Price range',
-                    style: textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                  const _SectionTitle('Price range'),
+                  const SizedBox(height: Gap.md),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -186,7 +199,10 @@ class _FilterDrawerState extends State<FilterDrawer> {
                       ),
                       const Padding(
                         padding: EdgeInsets.fromLTRB(8, 14, 8, 0),
-                        child: Text('–', style: TextStyle(color: Colors.black45)),
+                        child: Text(
+                          '–',
+                          style: TextStyle(color: Colors.black45),
+                        ),
                       ),
                       Expanded(
                         child: _PriceField(
@@ -198,14 +214,14 @@ class _FilterDrawerState extends State<FilterDrawer> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: Gap.lg),
                   Text(
                     'Quick picks',
-                    style: textTheme.labelLarge?.copyWith(
-                      color: Colors.black54,
+                    style: textTheme.labelMedium?.copyWith(
+                      color: LsuColors.textSecondary,
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: Gap.sm),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
@@ -218,40 +234,77 @@ class _FilterDrawerState extends State<FilterDrawer> {
                         ),
                     ],
                   ),
+                  const _SectionDivider(),
+                  _SectionTitle(
+                    'Size',
+                    trailing: _sizes.isEmpty
+                        ? 'Any'
+                        : '${_sizes.length} selected',
+                  ),
+                  const SizedBox(height: Gap.md),
+                  Wrap(
+                    spacing: Gap.sm,
+                    runSpacing: Gap.sm,
+                    children: [
+                      for (final size in listingSizes)
+                        _PresetChip(
+                          label: size,
+                          selected: _sizes.contains(size),
+                          onTap: () => _toggle(_sizes, size),
+                        ),
+                    ],
+                  ),
+                  const _SectionDivider(),
+                  _SectionTitle(
+                    'Condition',
+                    trailing: _conditions.isEmpty
+                        ? 'Any'
+                        : '${_conditions.length} selected',
+                  ),
+                  const SizedBox(height: Gap.md),
+                  Wrap(
+                    spacing: Gap.sm,
+                    runSpacing: Gap.sm,
+                    children: [
+                      for (final condition in listingConditions)
+                        _PresetChip(
+                          label: condition,
+                          selected: _conditions.contains(condition),
+                          onTap: () => _toggle(_conditions, condition),
+                        ),
+                    ],
+                  ),
                 ],
               ),
             ),
             // Footer actions, pinned to the bottom.
             DecoratedBox(
               decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
-                ),
+                border: Border(top: BorderSide(color: LsuColors.outline)),
               ),
               child: SafeArea(
                 top: false,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 12, 20, 12),
+                  padding: const EdgeInsets.fromLTRB(
+                    Gap.md,
+                    Gap.md,
+                    Gap.xl - 4,
+                    Gap.md,
+                  ),
                   child: Row(
                     children: [
                       TextButton(
                         onPressed: _clear,
                         style: TextButton.styleFrom(
-                          foregroundColor: Colors.black54,
+                          foregroundColor: LsuColors.textSecondary,
+                          minimumSize: const Size(64, 48),
                         ),
-                        child: const Text('Clear'),
+                        child: const Text('Clear all'),
                       ),
-                      const SizedBox(width: 8),
+                      const SizedBox(width: Gap.sm),
                       Expanded(
                         child: FilledButton(
                           onPressed: _apply,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: LsuColors.purple,
-                            minimumSize: const Size.fromHeight(48),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
-                          ),
                           child: const Text('Show results'),
                         ),
                       ),
@@ -282,12 +335,6 @@ class _PriceField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    OutlineInputBorder border(Color color, [double width = 1]) =>
-        OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: color, width: width),
-        );
-
     return TextFormField(
       controller: controller,
       validator: validator,
@@ -298,12 +345,7 @@ class _PriceField extends StatelessWidget {
         labelText: label,
         prefixText: '\$ ',
         isDense: true,
-        filled: true,
-        fillColor: const Color(0xFFF7F6FA),
-        border: border(Colors.transparent),
-        enabledBorder: border(Colors.transparent),
-        focusedBorder: border(LsuColors.purple, 1.5),
-        floatingLabelStyle: const TextStyle(color: LsuColors.purple),
+        fillColor: LsuColors.background,
       ),
     );
   }
@@ -322,21 +364,45 @@ class _PresetChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Colors come from the app's chip theme (purple when selected).
     return ChoiceChip(
       label: Text(label),
       selected: selected,
       onSelected: (_) => onTap(),
-      showCheckmark: false,
-      backgroundColor: Colors.white,
-      selectedColor: LsuColors.gold,
-      labelStyle: TextStyle(
-        color: selected ? LsuColors.purple : Colors.black87,
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-      ),
-      side: BorderSide(
-        color: selected ? LsuColors.gold : Colors.black.withValues(alpha: 0.12),
-      ),
-      shape: const StadiumBorder(),
     );
   }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title, {this.trailing});
+
+  final String title;
+  final String? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return Row(
+      children: [
+        Expanded(child: Text(title, style: textTheme.titleSmall)),
+        if (trailing != null)
+          Text(
+            trailing!,
+            style: textTheme.labelMedium?.copyWith(
+              color: LsuColors.textSecondary,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _SectionDivider extends StatelessWidget {
+  const _SectionDivider();
+
+  @override
+  Widget build(BuildContext context) => const Padding(
+    padding: EdgeInsets.symmetric(vertical: Gap.xl),
+    child: Divider(),
+  );
 }
