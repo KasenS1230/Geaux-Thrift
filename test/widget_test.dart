@@ -589,13 +589,17 @@ void main() {
     expect(find.text('Newest'), findsOneWidget);
     await tester.tap(find.byTooltip('Sort listings'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Price: Low to High'));
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<ListingSort>, 'Price: Low to High'),
+    );
     await tester.pumpAndSettle();
     expect(last!.queryParameters['sort'], 'price_asc');
     expect(find.text('Price: Low to High'), findsOneWidget); // button label
     await tester.tap(find.byTooltip('Sort listings'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Price: High to Low'));
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<ListingSort>, 'Price: High to Low'),
+    );
     await tester.pumpAndSettle();
     expect(last!.queryParameters['sort'], 'price_desc');
   });

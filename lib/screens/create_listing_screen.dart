@@ -215,142 +215,151 @@ class _CreateListingScreenState extends State<CreateListingScreen> {
             // 4:3 photo box, capped so the first fields stay on screen.
             final photoHeight = (formWidth * 0.75).clamp(180.0, 240.0);
 
-            return ListView(
+            // Not a lazy ListView: every field must stay built, because
+            // Form.validate() only checks fields that currently exist, and a
+            // title scrolled off-screen would otherwise skip validation.
+            return SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(side, Gap.xl - 4, side, Gap.xxl),
-              children: [
-                _PhotoPicker(
-                  height: photoHeight,
-                  photo: _photo,
-                  enabled: !_saving,
-                  onPick: _choosePhotoSource,
-                  onRemove: () => setState(() {
-                    _photo = null;
-                    _photoContentType = null;
-                  }),
-                ),
-                if (_photo != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: Gap.sm),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: _saving ? null : _choosePhotoSource,
-                        icon: const Icon(Icons.swap_horiz),
-                        label: const Text('Change photo'),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _PhotoPicker(
+                    height: photoHeight,
+                    photo: _photo,
+                    enabled: !_saving,
+                    onPick: _choosePhotoSource,
+                    onRemove: () => setState(() {
+                      _photo = null;
+                      _photoContentType = null;
+                    }),
+                  ),
+                  if (_photo != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: Gap.sm),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: _saving ? null : _choosePhotoSource,
+                          icon: const Icon(Icons.swap_horiz),
+                          label: const Text('Change photo'),
+                        ),
                       ),
                     ),
+                  const SizedBox(height: Gap.xl - 4),
+                  TextFormField(
+                    controller: _titleController,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'What are you selling?',
+                    ),
+                    validator: (value) =>
+                        (value == null ||
+                            value.trim().isEmpty ||
+                            value.trim().length > 120)
+                        ? 'Enter a title of 1–120 characters'
+                        : null,
                   ),
-                const SizedBox(height: Gap.xl - 4),
-                TextFormField(
-                  controller: _titleController,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'What are you selling?',
+                  const SizedBox(height: Gap.lg),
+                  TextFormField(
+                    controller: _priceController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Price',
+                      prefixText: '\$ ',
+                    ),
+                    validator: (value) {
+                      if (value == null || value.trim().isEmpty) {
+                        return 'Add a price';
+                      }
+                      if (parsePriceCents(value) == null) {
+                        return 'Use a price from 0 to 1,000,000 with at most 2 decimals';
+                      }
+                      return null;
+                    },
                   ),
-                  validator: (value) =>
-                      (value == null ||
-                          value.trim().isEmpty ||
-                          value.trim().length > 120)
-                      ? 'Enter a title of 1–120 characters'
-                      : null,
-                ),
-                const SizedBox(height: Gap.lg),
-                TextFormField(
-                  controller: _priceController,
-                  keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true,
+                  const SizedBox(height: Gap.lg),
+                  DropdownButtonFormField<String>(
+                    // DropdownButtonFormField only reads initialValue once, so
+                    // key it to the selection: adding a category has to move it.
+                    key: ValueKey(_category),
+                    initialValue: _category,
+                    decoration: const InputDecoration(labelText: 'Category'),
+                    borderRadius: BorderRadius.circular(Radii.md),
+                    items: [
+                      for (final category in _categories)
+                        DropdownMenuItem(
+                          value: category,
+                          child: Text(category),
+                        ),
+                    ],
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(() => _category = value!),
                   ),
-                  decoration: const InputDecoration(
-                    labelText: 'Price',
-                    prefixText: '\$ ',
-                  ),
-                  validator: (value) {
-                    if (value == null || value.trim().isEmpty) {
-                      return 'Add a price';
-                    }
-                    if (parsePriceCents(value) == null) {
-                      return 'Use a price from 0 to 1,000,000 with at most 2 decimals';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: Gap.lg),
-                DropdownButtonFormField<String>(
-                  // DropdownButtonFormField only reads initialValue once, so
-                  // key it to the selection: adding a category has to move it.
-                  key: ValueKey(_category),
-                  initialValue: _category,
-                  decoration: const InputDecoration(labelText: 'Category'),
-                  borderRadius: BorderRadius.circular(Radii.md),
-                  items: [
-                    for (final category in _categories)
-                      DropdownMenuItem(value: category, child: Text(category)),
-                  ],
-                  onChanged: _saving
-                      ? null
-                      : (value) => setState(() => _category = value!),
-                ),
-                // Deliberately not an entry in the dropdown: an item there
-                // reads as a selection, and the field would show it as the
-                // chosen category.
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
-                    onPressed: _saving ? null : _addCategory,
-                    icon: const Icon(Icons.add, size: 18),
-                    label: const Text('Add new category'),
-                  ),
-                ),
-                const _FormSection('Condition'),
-                _ChoiceWrap(
-                  options: listingConditions,
-                  selected: _condition,
-                  enabled: !_saving,
-                  onSelected: (value) => setState(() => _condition = value!),
-                ),
-                const _FormSection(
-                  'Size',
-                  hint: 'Leave on “No size” for mugs, tickets and other non-clothing items.',
-                ),
-                _ChoiceWrap(
-                  options: listingSizes,
-                  selected: _size,
-                  noneLabel: 'No size',
-                  enabled: !_saving,
-                  onSelected: (value) => setState(() => _size = value),
-                ),
-                const _FormSection('Description'),
-                TextFormField(
-                  controller: _descriptionController,
-                  minLines: 3,
-                  maxLines: 6,
-                  maxLength: 5000,
-                  textCapitalization: TextCapitalization.sentences,
-                  decoration: const InputDecoration(
-                    labelText: 'Description',
-                    hintText: 'Fit, flaws, where to meet on campus…',
-                    alignLabelWithHint: true,
-                  ),
-                ),
-                const SizedBox(height: Gap.lg),
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: Gap.md),
-                    child: Text(
-                      _error!,
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+                  // Deliberately not an entry in the dropdown: an item there
+                  // reads as a selection, and the field would show it as the
+                  // chosen category.
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: _saving ? null : _addCategory,
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Add new category'),
                     ),
                   ),
-                FilledButton(
-                  onPressed: _saving ? null : _submit,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(52),
+                  const _FormSection('Condition'),
+                  _ChoiceWrap(
+                    options: listingConditions,
+                    selected: _condition,
+                    enabled: !_saving,
+                    onSelected: (value) => setState(() => _condition = value!),
                   ),
-                  child: Text(_saving ? 'Saving…' : 'Post listing'),
-                ),
-              ],
+                  const _FormSection(
+                    'Size',
+                    hint: 'Leave on “No size” for mugs, tickets and other non-clothing items.',
+                  ),
+                  _ChoiceWrap(
+                    options: listingSizes,
+                    selected: _size,
+                    noneLabel: 'No size',
+                    enabled: !_saving,
+                    onSelected: (value) => setState(() => _size = value),
+                  ),
+                  const _FormSection('Description'),
+                  TextFormField(
+                    controller: _descriptionController,
+                    minLines: 3,
+                    maxLines: 6,
+                    maxLength: 5000,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: const InputDecoration(
+                      labelText: 'Description',
+                      hintText: 'Fit, flaws, where to meet on campus…',
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  const SizedBox(height: Gap.lg),
+                  if (_error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: Gap.md),
+                      child: Text(
+                        _error!,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  FilledButton(
+                    onPressed: _saving ? null : _submit,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(52),
+                    ),
+                    child: Text(_saving ? 'Saving…' : 'Post listing'),
+                  ),
+                ],
+              ),
             );
           },
         ),
