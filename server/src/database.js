@@ -6,12 +6,22 @@ import { dirname } from 'node:path';
 /// only authority — this list seeds it and is never consulted again.
 export const seedCategories = ['Apparel', 'Game Day', 'Dorm', 'Tickets', 'Books'];
 
+/// Categories added by migration 3, so the browse row covers more of what
+/// students actually resell. Existing databases gain them too.
+export const extraCategories = ['Accessories', 'Electronics', 'Furniture', 'Outerwear', 'Shoes'];
+
+/// Clothing sizes the app offers when posting and filtering.
+export const listingSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL', 'One Size'];
+
+/// Item conditions, best first. 'Good' is the default for older listings.
+export const listingConditions = ['New with tags', 'Like new', 'Good', 'Fair'];
+
 export function openDatabase(path) {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path, { timeout: 5000 });
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
   const version = db.prepare('PRAGMA user_version').get().user_version;
-  if (version > 2) {
+  if (version > 3) {
     db.close();
     throw new Error('Database schema is newer than this server supports');
   }
@@ -59,6 +69,17 @@ export function openDatabase(path) {
       for (const row of db.prepare('SELECT DISTINCT category FROM listings').all()) {
         insert.run(row.category, now);
       }
+      db.exec('COMMIT');
+    }
+    if (version <= 2) {
+      // More built-in categories, plus an index so "newest" sorting stays fast.
+      const insert = db.prepare(
+        'INSERT OR IGNORE INTO categories (name, createdAt) VALUES (?, ?)');
+      const now = new Date().toISOString();
+      db.exec('BEGIN IMMEDIATE');
+      for (const name of extraCategories) insert.run(name, now);
+      db.exec(`CREATE INDEX IF NOT EXISTS listings_created ON listings(createdAt);
+        PRAGMA user_version = 3;`);
       db.exec('COMMIT');
     }
   } catch (error) {

@@ -88,4 +88,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<Icon>(find.byIcon(Icons.photo_outlined)).size, 72);
   });
+  testWidgets('the card photo stays square whatever width it gets', (
+    tester,
+  ) async {
+    for (final width in [140.0, 180.0, 260.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: width,
+                height: width + listingCardInfoHeight,
+                child: ListingCard(listing: listing(), onTap: () {}),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final photo = tester.getSize(find.byType(ListingPhoto));
+      expect(photo.width, moreOrLessEquals(photo.height, epsilon: 0.01));
+      expect(tester.takeException(), isNull); // no overflow
+    }
+  });
+  testWidgets('the card shows the condition as a badge', (tester) async {
+    await tester.pumpWidget(
+      host(ListingCard(listing: listing(), onTap: () {})),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Good'), findsOneWidget);
+  });
 }

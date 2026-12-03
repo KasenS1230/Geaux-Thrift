@@ -1,7 +1,7 @@
 # LSU Pop
 
 Flutter marketplace with a Node.js + SQLite listings server. Browsing, keyword
-search, category/price filters, and posting a listing with one photo all use the
+search, category/price/size/condition filters, sorting, and posting a listing with one photo all use the
 API. Messages still use demo data; authentication is future work.
 
 ## Run locally
@@ -62,10 +62,13 @@ all posts belong to Demo Seller. See [server setup and API](server/README.md).
 ## Try the marketplace
 
 1. Open Browse. The database starts empty; mock listings are no longer displayed.
-2. Tap **+**, enter a title, price, category, and optional description, then post.
+2. Tap **+**, enter a title, price, category, condition, optional size and
+   description, then post.
 3. Browse refreshes after saving. Existing search/category/price filters still apply.
 4. Search by text or category; enter optional minimum/maximum dollar prices and
-   tap **Apply**. Clear the price fields and apply to remove the bounds.
+   pick sizes and conditions in the **Filters** sidebar, then tap **Show results**.
+   Active filters appear as chips above the grid; tap a chip's ✕ to remove it.
+   Use the sort menu (top right of the grid) for newest, lowest or highest price.
 5. Pull down to refresh; **Load more** appears after a full page of 50 listings.
 6. Restart the app/server to verify the posted listing remains.
 

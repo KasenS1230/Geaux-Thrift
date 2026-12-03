@@ -46,12 +46,19 @@ outside this version. Browser CORS is disabled by default. Set ALLOWED_ORIGIN to
 | POST | `/images` | Stores a photo; returns 201 and `{ "url": "/images/<uuid>.jpg" }` |
 | GET | `/images/:name` | The stored photo bytes, or 404 |
 
-GET `/listings` accepts optional `q`, `category`, `minPriceCents`,
-`maxPriceCents`, `limit` (1–100, default 50), and `offset` (0–1000000).
-Filters combine with AND. Price bounds are inclusive. Search is a literal
-substring across title, description, category, and seller name, case-insensitive
-for ASCII text. Results sort by creation time descending with ID as a tie-breaker.
-Omit `category` for all categories. Unknown or repeated query parameters return 400.
+GET `/listings` accepts optional `q`, `category`, `size`, `condition`, `sort`,
+`minPriceCents`, `maxPriceCents`, `limit` (1–100, default 50), and `offset`
+(0–1000000). Filters combine with AND. Price bounds are inclusive. Search is a
+literal substring across title, description, category, and seller name,
+case-insensitive for ASCII text. Omit `category` for all categories. Unknown or
+repeated query parameters return 400.
+
+- `size` is a comma-separated list of `XS`, `S`, `M`, `L`, `XL`, `XXL`,
+  `One Size` (e.g. `size=S,M` matches either).
+- `condition` is a comma-separated list of `New with tags`, `Like new`, `Good`,
+  `Fair`.
+- `sort` is `newest` (default), `price_asc` or `price_desc`. Ties fall back to
+  newest first, then ID, so paging is stable.
 
 POST requires `Content-Type: application/json`, a body at most 16 KiB, and:
 
@@ -67,9 +74,12 @@ POST requires `Content-Type: application/json`, a body at most 16 KiB, and:
 ```
 
 Required: nonblank title (max 120 characters), integer `priceCents` between 0 and
-100000000, and category (`Apparel`, `Game Day`, `Dorm`, `Tickets`, `Books`).
-Optional: description (max 5000, default empty), condition (max 50, default
-`Good`), size (nonblank max 30 or null). Text is trimmed. Unknown fields are rejected.
+100000000, and a category from `GET /categories` (seeded with `Accessories`,
+`Apparel`, `Books`, `Dorm`, `Electronics`, `Furniture`, `Game Day`, `Outerwear`,
+`Shoes`, `Tickets`). Optional: description (max 5000, default empty), condition
+(max 50, default `Good`), size (nonblank max 30 or null). A size or condition
+matching one of the filter values above, in any casing, is stored in that
+canonical spelling so the filters find it. Text is trimmed. Unknown fields are rejected.
 Optional `imageUrl` must be a path returned by `POST /images`; anything else is
 rejected, so a listing can only point at a photo this server stored.
 The response also contains `id` (UUID), `sellerId`, `sellerName`, `createdAt`

@@ -85,4 +85,21 @@ void main() {
     expect(listing.matches('   '), isTrue);
     expect(listing.matches('kayak'), isFalse);
   });
+  test('fromJson reads createdAt and postedAgo describes it', () {
+    final listing = Listing.fromJson({
+      ...json(),
+      'createdAt': '2026-12-01T12:00:00.000Z',
+    });
+    expect(listing.createdAt, DateTime.utc(2026, 12, 1, 12));
+    final posted = listing.createdAt!;
+    expect(
+      listing.postedAgo(posted.add(const Duration(seconds: 20))),
+      'Just now',
+    );
+    expect(listing.postedAgo(posted.add(const Duration(minutes: 5))), '5m ago');
+    expect(listing.postedAgo(posted.add(const Duration(hours: 3))), '3h ago');
+    expect(listing.postedAgo(posted.add(const Duration(days: 2))), '2d ago');
+    expect(listing.postedAgo(posted.add(const Duration(days: 65))), '2mo ago');
+    expect(Listing.fromJson(json()).postedAgo(), isNull);
+  });
 }
